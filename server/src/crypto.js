@@ -2,11 +2,11 @@
 // The Shamir module below shares a 256-bit AES wrapping key 3-of-5; this is key custody,
 // not a distributed threshold-Paillier decryption protocol. See SECURITY.md.
 import crypto from 'node:crypto';
-import { generateRandomKeys } from 'paillier-bigint';
+import { generateRandomKeysSync } from 'paillier-bigint';
 const parties = ['RED','BLUE','GOLD','GREEN'];
 let publicKey, privateKey;
 export async function initCrypto() {
-  const keys = await generateRandomKeys(256);
+  const keys = generateRandomKeysSync(256);
   publicKey=keys.publicKey; privateKey=keys.privateKey;
 }
 export function encryptChoice(code) {
