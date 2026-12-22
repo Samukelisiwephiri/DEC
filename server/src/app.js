@@ -51,7 +51,7 @@ app.post('/api/auth/voter', async (req, res) => {
     'SELECT v.id,v.province_id,p.code AS province_code,p.name AS province_name FROM voters v JOIN provinces p ON p.id=v.province_id WHERE v.national_id_hash=$1 AND v.active=true',
     [hashId(parsed.data.nationalId)]
   );
-  if (!rows.length) return res.status(403).json({ error: 'You are not registered or are not eligible to vote.' });
+  if (!rows.length) return res.status(403).json({ error: 'Your ID is not registered, or its voter registration is inactive. Please contact an election official to confirm your eligibility.' });
   const voter = rows[0];
   res.json({
     token: signToken({ sub: voter.id, role: 'voter', provinceId: voter.province_id, provinceCode: voter.province_code }),
@@ -75,12 +75,12 @@ app.post('/api/auth/analyst', async (req, res) => {
 app.get('/api/voter/status', requireAuth, allowRoles('voter'), async (req, res) => {
   const electionResult = await query('SELECT id AS election_id,name,status FROM elections ORDER BY created_at DESC LIMIT 1');
   const election = electionResult.rows[0];
-  if (!election) return res.json({ status: 'no_election' });
+  if (!election) return res.json({ status: 'no_election', terminalProvince });
   const participation = await query(
     'SELECT id FROM voter_participation WHERE election_id=$1 AND voter_id=$2 LIMIT 1',
     [election.election_id, req.user.sub]
   );
-  res.json({ ...election, has_voted: participation.rows.length > 0 });
+  res.json({ ...election, has_voted: participation.rows.length > 0, terminalProvince });
 });
 
 app.post('/api/voter/cast', requireAuth, allowRoles('voter'), async (req, res) => {
@@ -94,7 +94,10 @@ app.post('/api/voter/cast', requireAuth, allowRoles('voter'), async (req, res) =
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'There is no open election.' });
     }
-    const voter = (await client.query('SELECT province_id FROM voters WHERE id=$1 AND active=true', [req.user.sub])).rows[0];
+    const voter = (await client.query(
+      'SELECT v.province_id,p.name AS province_name FROM voters v JOIN provinces p ON p.id=v.province_id WHERE v.id=$1 AND v.active=true',
+      [req.user.sub]
+    )).rows[0];
     if (!voter) {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Voter registration could not be verified.' });
@@ -103,22 +106,30 @@ app.post('/api/voter/cast', requireAuth, allowRoles('voter'), async (req, res) =
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'This terminal is configured for a different province. You may only vote in your registered province.' });
     }
+    const participationId = crypto.randomUUID();
     await client.query(
       'INSERT INTO voter_participation(id,election_id,voter_id,province_id) VALUES($1,$2,$3,$4)',
-      [crypto.randomUUID(), election.id, req.user.sub, voter.province_id]
+      [participationId, election.id, req.user.sub, voter.province_id]
     );
     const ciphertext = encryptChoice(parsed.data.partyCode);
     await client.query(
       'INSERT INTO encrypted_ballots(id,election_id,province_id,ciphertext) VALUES($1,$2,$3,$4)',
       [crypto.randomUUID(), election.id, voter.province_id, ciphertext]
     );
+    const reference = `DEC-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
     await appendAudit(client, 'BALLOT_CAST', {
       electionId: election.id,
       provinceId: voter.province_id,
+      reference,
       ballotCommitment: crypto.createHash('sha256').update(ciphertext).digest('hex')
     });
     await client.query('COMMIT');
-    res.status(201).json({ message: 'Your encrypted ballot has been accepted. Your choice is not displayed or stored with your identity.' });
+    res.status(201).json({
+      message: 'Your encrypted ballot has been accepted. Your choice is not displayed or stored with your identity.',
+      reference,
+      recordedAt: new Date().toISOString(),
+      province: { code: req.user.provinceCode, name: voter.province_name }
+    });
   } catch (error) {
     await client.query('ROLLBACK');
     if (error.code === '23505') return res.status(409).json({ error: 'Our records show that you have already voted in this election.' });
