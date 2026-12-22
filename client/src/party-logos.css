@@ -1,0 +1,31 @@
+.party-logo {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
+.party-symbol {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.party-result-logo {
+  width: 22px;
+  height: 22px;
+}
+
+.party-leader-logo {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.result-row {
+  grid-template-columns: 25px 24px 1fr auto;
+}
