@@ -34,7 +34,7 @@ Analyst ID: `12345678`
 
 Password: `DemoAnalyst!2026`
 
-Demo administrator ID: `87654321`
+Demo administrator ID: `0502161414080`
 
 Administrator password: `DemoAdmin!2026`
 
